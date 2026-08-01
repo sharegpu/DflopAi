@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Minis</string>
+    <string name="app_name">DflopAi</string>
     <string name="new_chat">新对话</string>
     <string name="settings">设置</string>
     <string name="providers">AI 服务商</string>
@@ -731,6 +731,10 @@
     <string name="provider_detail_auto_append_v1">自动追加 /v1</string>
     <string name="provider_detail_custom_user_agent">自定义 User-Agent</string>
     <string name="provider_detail_custom_user_agent_placeholder">留空使用默认值</string>
+    <string name="provider_api_key_authentication">API Key 鉴权</string>
+    <string name="provider_api_key_header">API Key 请求头</string>
+    <string name="provider_api_key_scheme">值前缀</string>
+    <string name="provider_api_key_authentication_footer">默认发送 Authorization: Bearer &lt;key&gt;。如果网关要求原始 x-api-key，请填写 x-api-key 并将前缀留空。</string>
     <string name="provider_detail_save_url_settings">保存 URL 设置</string>
     <string name="provider_detail_api_format">API Format</string>
     <string name="provider_detail_chat_completions">Chat Completions</string>

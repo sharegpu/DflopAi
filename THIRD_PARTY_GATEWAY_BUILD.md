@@ -1,7 +1,7 @@
-# Third-party OpenAI-compatible gateway build
+# DflopAi third-party OpenAI-compatible gateway build
 
-This working tree adds configurable API-key authentication for Android OpenAI
-provider instances.
+DflopAi adds configurable API-key authentication for Android OpenAI provider
+instances. It is based on OpenMinis and distributed under GPLv3.
 
 ## Configure in the app
 

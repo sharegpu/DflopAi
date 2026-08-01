@@ -1,11 +1,26 @@
-# OpenMinis
+# DflopAi
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%20%7C%20Android-lightgrey.svg)](#beta-programme)
 
-**Your private, on-device AI agent.**
+**Your private, on-device AI agent — with configurable third-party OpenAI-compatible gateways.**
 
-OpenMinis brings leading models — Claude, GPT, Gemini and more — into a native
+DflopAi is an independently maintained fork of
+[OpenMinis](https://github.com/OpenMinis/OpenMinis), published by
+[sharegpu](https://github.com/sharegpu). It retains the on-device agent and
+Linux sandbox while adding configurable gateway base URLs and API-key header
+formats (`Authorization: Bearer`, custom prefixes, or raw custom headers).
+Android API keys remain in encrypted preferences and request logs redact the
+configured credential header.
+
+The Android application ID and internal `minis://` compatibility identifiers
+remain unchanged for data, integration, and upgrade compatibility. DflopAi is
+not affiliated with or endorsed by the upstream OpenMinis project.
+
+See [THIRD_PARTY_GATEWAY_BUILD.md](THIRD_PARTY_GATEWAY_BUILD.md) for setup and
+Android compatibility details.
+
+DflopAi, based on OpenMinis, brings leading models — Claude, GPT, Gemini and more — into a native
 mobile experience, and gives them a real computer to work with: a full Linux
 shell running on your device, browser automation, extensible skills, persistent
 memory, and deep system integration.
@@ -17,13 +32,13 @@ where a product's advantage lies. The best agent emerges from a tight feedback
 loop with the people who use it — their expectations and their reports are
 what converge on the product.**
 
-Official website: **[openminis.app](https://openminis.app)**
+Upstream project website: **[openminis.app](https://openminis.app)**
 
 <a href="https://apps.apple.com/app/id6759188481">
   <img alt="Download on the App Store" height="48" src="assets/badge-appstore.svg" />
 </a>
 &nbsp;
-<a href="https://github.com/OpenMinis/OpenMinis/releases">
+<a href="https://github.com/sharegpu/DflopAi/releases">
   <img alt="Get the APK on GitHub" height="48" src="assets/badge-android.svg" />
 </a>
 
@@ -111,8 +126,10 @@ and new features land first.
 
 **→ [Join the TestFlight beta](https://testflight.apple.com/join/3BdkA5c3)**
 
-On Android, the [releases page](https://github.com/OpenMinis/OpenMinis/releases)
-always carries the latest APK.
+On Android, DflopAi builds are published on the
+[DflopAi releases page](https://github.com/sharegpu/DflopAi/releases) when a
+release is available. Upstream OpenMinis releases are separate and do not
+contain this fork's gateway changes.
 
 ---
 
@@ -127,8 +144,8 @@ source** rather than committed as binaries.
 The short version:
 
 ```sh
-git clone --recurse-submodules https://github.com/OpenMinis/OpenMinis.git
-cd OpenMinis
+git clone --recurse-submodules https://github.com/sharegpu/DflopAi.git
+cd DflopAi
 
 # iOS  — order matters: FFmpeg links against LAME
 ./deps/build_lame.sh && ./deps/build_ffmpeg.sh
@@ -195,7 +212,9 @@ Apple / Swift Server Workgroup packages (Apache-2.0).
 
 ## License
 
-OpenMinis is licensed under the **[GNU General Public License v3.0](LICENSE)**.
+DflopAi is a modified version of OpenMinis and is licensed under the
+**[GNU General Public License v3.0](LICENSE)**. Upstream copyright notices and
+the complete Git history are preserved.
 
 The app links GPL-licensed components — [iSH](https://github.com/OpenMinis/ish-arm64)
 (GPLv3) and [PRoot](https://github.com/OpenMinis/proot) (GPLv2) — so the combined
@@ -207,11 +226,11 @@ work is distributed under GPLv3. Bundled third-party licenses are listed in
 ## Community
 
 - **Telegram**: [Join the group](https://t.me/+2NzhOJuzRyI1YmM1)
-- **Issues**: Bug reports, feature requests and discussion via
-  [GitHub Issues](https://github.com/OpenMinis/OpenMinis/issues)
+- **DflopAi issues**: Bug reports and feature requests for this fork via
+  [GitHub Issues](https://github.com/sharegpu/DflopAi/issues)
+- **Upstream community**: See the
+  [OpenMinis repository](https://github.com/OpenMinis/OpenMinis) for upstream
+  project links and contribution guidance.
 
-This repository is a mirror of a private development tree, so it **does not
-accept pull requests** — there is nowhere for them to land. Issues are the way
-to shape the product, and [AwesomeMinis](https://github.com/OpenMinis/AwesomeMinis)
-and [MinisSkills](https://github.com/OpenMinis/MinisSkills) both do take
-contributions. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The upstream repository is mirrored from a private development tree. This fork
+preserves that history while maintaining DflopAi-specific changes.
