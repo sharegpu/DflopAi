@@ -660,7 +660,9 @@ class ProviderRepository(private val context: Context) {
             if (prior.effectiveBaseURL != instance.effectiveBaseURL ||
                 prior.credentialType != instance.credentialType ||
                 prior.isEnabled != instance.isEnabled ||
-                prior.useResponsesAPI != instance.useResponsesAPI
+                prior.useResponsesAPI != instance.useResponsesAPI ||
+                prior.apiKeyHeader != instance.apiKeyHeader ||
+                prior.apiKeyScheme != instance.apiKeyScheme
             ) {
                 invalidateModelCache(instance.id)
             }
@@ -1601,7 +1603,13 @@ class ProviderRepository(private val context: Context) {
                     )
                     ProviderType.gemini -> GeminiModelsApi.fetchModels(apiKey)
                     // [T-provider-custom-user-agent] models-list UA override.
-                    ProviderType.openAI -> OpenAIModelsApi.fetchModels(apiKey, baseURL, customUserAgent = instance.customUserAgent)
+                    ProviderType.openAI -> OpenAIModelsApi.fetchModels(
+                        apiKey,
+                        baseURL,
+                        customUserAgent = instance.customUserAgent,
+                        apiKeyHeader = instance.apiKeyHeader,
+                        apiKeyScheme = instance.apiKeyScheme,
+                    )
                     ProviderType.openRouter -> OpenRouterModelsApi.fetchModels(apiKey)
                     // xAI: the OAuth model list is fixed (no /v1/models gating
                     // call needed — XAIModelsApi exposes the spec-mandated set).
@@ -1908,6 +1916,12 @@ class ProviderRepository(private val context: Context) {
             // when set; old/new readers without the key decode to null →
             // default UA. Field name matches iOS for cross-platform interop.
             instance.customUserAgent?.takeIf { it.isNotBlank() }?.let { put("customUserAgent", it) }
+            if (instance.apiKeyHeader != com.openminis.app.data.model.DEFAULT_API_KEY_HEADER) {
+                put("apiKeyHeader", instance.apiKeyHeader)
+            }
+            if (instance.apiKeyScheme != com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME) {
+                put("apiKeyScheme", instance.apiKeyScheme)
+            }
         }
         return obj.toString(2)
     }
@@ -1943,6 +1957,12 @@ class ProviderRepository(private val context: Context) {
         // [T-provider-custom-user-agent] Additive: old exports lack the key →
         // empty → null → default UA. Field name matches iOS.
         val customUserAgent = dict.optString("customUserAgent", "").ifEmpty { null }
+        val apiKeyHeader = com.openminis.app.data.model.normalizedApiKeyHeaderName(
+            dict.optString("apiKeyHeader", com.openminis.app.data.model.DEFAULT_API_KEY_HEADER),
+        )
+        val apiKeyScheme = com.openminis.app.data.model.normalizedApiKeyScheme(
+            dict.optString("apiKeyScheme", com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME),
+        )
 
         val instance = ProviderInstance(
             id = java.util.UUID.randomUUID().toString(),
@@ -1953,6 +1973,8 @@ class ProviderRepository(private val context: Context) {
             appendV1Suffix = appendV1,
             useResponsesAPI = useResponsesAPI,
             customUserAgent = customUserAgent,
+            apiKeyHeader = apiKeyHeader,
+            apiKeyScheme = apiKeyScheme,
         )
         addInstance(instance)
 

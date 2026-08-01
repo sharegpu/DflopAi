@@ -7,6 +7,11 @@ import com.openminis.app.logging.AppLogger
 import com.openminis.app.provider.ModelsDevApi
 import com.openminis.app.provider.ProviderModelsCache
 import com.openminis.app.provider.applyUserAgentOverride
+import com.openminis.app.data.model.DEFAULT_API_KEY_HEADER
+import com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME
+import com.openminis.app.data.model.buildApiKeyHeaderValue
+import com.openminis.app.data.model.isAuthorizationApiKeyHeader
+import com.openminis.app.data.model.normalizedApiKeyHeaderName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -79,26 +84,43 @@ object OpenAIModelsApi {
         // [T-provider-custom-user-agent] Per-provider UA override; null/blank
         // keeps the default UA. Threaded from ProviderRepository.refreshModels.
         customUserAgent: String? = null,
+        apiKeyHeader: String = DEFAULT_API_KEY_HEADER,
+        apiKeyScheme: String = DEFAULT_API_KEY_SCHEME,
     ): List<LLMModel> = withContext(Dispatchers.IO) {
         val isCustomBase = baseURL != null && !isOfficialOpenAI(baseURL)
         // For third-party endpoints (vLLM, Ollama, etc.), return empty on failure
         // so the caller preserves existing models instead of replacing with built-in GPT list.
         val fallback = if (isCustomBase) emptyList() else LLMModel.allOpenAI
 
-        val cacheKey = (baseURL ?: "") + "|" + apiKey
+        val normalizedHeader = normalizedApiKeyHeaderName(apiKeyHeader)
+        val cacheKey = (baseURL ?: "") + "|" + normalizedHeader.lowercase() +
+            "|" + apiKeyScheme.trim() + "|" + apiKey
         if (context != null && !forceRefresh) {
             cache.load(context, cacheKey)?.let { return@withContext it }
         }
 
-        val url = buildURL(baseURL)
+        val url = buildModelsURL(baseURL)
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer $apiKey")
+            .header(
+                normalizedHeader,
+                buildApiKeyHeaderValue(apiKey, apiKeyScheme),
+            )
             // [T-provider-custom-user-agent] models-list UA override.
             .applyUserAgentOverride(customUserAgent)
             .build()
 
-        val response = client.newCall(request).execute()
+        val requestClient = if (isAuthorizationApiKeyHeader(normalizedHeader)) {
+            client
+        } else {
+            // OkHttp only strips Authorization when redirecting to another
+            // origin. Disable 30x following for arbitrary credential headers.
+            client.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        }
+        val response = requestClient.newCall(request).execute()
         val body = response.body?.string() ?: return@withContext fallback
 
         if (!response.isSuccessful) {
@@ -186,7 +208,7 @@ object OpenAIModelsApi {
         return lower.contains("api.openai.com") || lower.contains("chatgpt.com")
     }
 
-    private fun buildURL(baseURL: String?): String {
+    internal fun buildModelsURL(baseURL: String?): String {
         if (baseURL == null) return "https://api.openai.com/v1/models"
         // baseURL is ProviderConfig.effectiveBaseURL — it already has /v1 iff the
         // appendV1Suffix toggle is on. Only append /models; never force /v1, or the

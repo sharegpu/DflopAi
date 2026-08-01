@@ -574,6 +574,8 @@ internal object ConfigBuiltins {
                                     "appendV1Suffix" to ConfigValue.Bool(inst.appendV1Suffix),
                                     "useResponsesAPI" to ConfigValue.Bool(inst.useResponsesAPI),
                                     "azureMode" to ConfigValue.Bool(inst.azureMode),
+                                    "apiKeyHeader" to ConfigValue.Str(inst.apiKeyHeader),
+                                    "apiKeyScheme" to ConfigValue.Str(inst.apiKeyScheme),
                                 )
                             )
                         }

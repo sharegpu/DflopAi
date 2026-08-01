@@ -127,6 +127,87 @@ class OpenAIProviderTest {
     }
 
     @Test
+    fun `sendMessage supports raw custom API key header`() = runBlocking {
+        server.enqueue(successfulSseResponse())
+        val customProvider = OpenAIProvider(
+            apiKey = "gateway-key",
+            model = LLMModel.gpt4oMini,
+            basePath = server.url("/v1").toString().trimEnd('/'),
+            apiKeyHeader = "x-api-key",
+            apiKeyScheme = "",
+        )
+
+        customProvider.sendMessage(listOf(LLMMessage(LLMMessage.Role.USER, "test")), null, 100)
+
+        val request = server.takeRequest()
+        assertEquals("gateway-key", request.getHeader("x-api-key"))
+        assertNull(request.getHeader("Authorization"))
+        assertEquals("/v1/chat/completions", request.path)
+    }
+
+    @Test
+    fun `sendMessage supports custom API key value prefix`() = runBlocking {
+        server.enqueue(successfulSseResponse())
+        val customProvider = OpenAIProvider(
+            apiKey = "gateway-key",
+            model = LLMModel.gpt4oMini,
+            basePath = server.url("/v1").toString().trimEnd('/'),
+            apiKeyHeader = "Authorization",
+            apiKeyScheme = "Token",
+        )
+
+        customProvider.sendMessage(listOf(LLMMessage(LLMMessage.Role.USER, "test")), null, 100)
+
+        assertEquals("Token gateway-key", server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun `invalid custom API key header falls back to Authorization`() = runBlocking {
+        server.enqueue(successfulSseResponse())
+        val customProvider = OpenAIProvider(
+            apiKey = "gateway-key",
+            model = LLMModel.gpt4oMini,
+            basePath = server.url("/v1").toString().trimEnd('/'),
+            apiKeyHeader = "bad header",
+            apiKeyScheme = "Bearer",
+        )
+
+        customProvider.sendMessage(listOf(LLMMessage(LLMMessage.Role.USER, "test")), null, 100)
+
+        assertEquals("Bearer gateway-key", server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun `custom API key header is not forwarded through redirects`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .setHeader("Location", server.url("/redirect-target"))
+        )
+        val customProvider = OpenAIProvider(
+            apiKey = "gateway-key",
+            model = LLMModel.gpt4oMini,
+            basePath = server.url("/v1").toString().trimEnd('/'),
+            apiKeyHeader = "x-api-key",
+            apiKeyScheme = "",
+        )
+
+        try {
+            customProvider.sendMessage(
+                listOf(LLMMessage(LLMMessage.Role.USER, "test")),
+                null,
+                100,
+            )
+        } catch (_: LLMError.ProviderError) {
+            // A redirect is intentionally surfaced instead of being followed.
+        }
+
+        val request = server.takeRequest()
+        assertEquals("gateway-key", request.getHeader("x-api-key"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun `sendMessage includes system prompt as system message`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":0,"completion_tokens":0}}"""))
 
@@ -349,4 +430,15 @@ class OpenAIProviderTest {
         provider.model = LLMModel.gpt4o
         assertEquals(LLMModel.gpt4o, provider.model)
     }
+
+    private fun successfulSseResponse(): MockResponse = MockResponse()
+        .setHeader("Content-Type", "text/event-stream")
+        .setBody(
+            buildString {
+                appendLine("""data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""")
+                appendLine()
+                appendLine("data: [DONE]")
+                appendLine()
+            }
+        )
 }

@@ -88,6 +88,8 @@ object ProviderFactory {
                         // azureUrl() can preserve the ?api-version query.
                         isAzure = instance.azureMode,
                         azureBase = instance.customBaseURL,
+                        apiKeyHeader = instance.apiKeyHeader,
+                        apiKeyScheme = instance.apiKeyScheme,
                     )
                 }
             }
@@ -98,8 +100,8 @@ object ProviderFactory {
                     model = model,
                     basePath = "https://openrouter.ai/api/v1",
                     extraHeaders = mapOf(
-                        "HTTP-Referer" to "https://github.com/OpenMinis/OpenMinis",
-                        "X-Title" to "Minis App",
+                        "HTTP-Referer" to "https://github.com/sharegpu/DflopAi",
+                        "X-Title" to "DflopAi",
                     ),
                 )
             }

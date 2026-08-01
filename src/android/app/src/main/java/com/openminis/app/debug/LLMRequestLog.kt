@@ -11,6 +11,19 @@ import org.json.JSONObject
 object LLMRequestLog {
 
     private const val MAX_ENTRIES = 20
+    private const val REDACTED_HEADER_VALUE = "<redacted>"
+
+    private val COMMON_SENSITIVE_HEADERS = setOf(
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "api-key",
+        "x-api-key",
+        "x-auth-token",
+        "x-access-token",
+        "x-goog-api-key",
+    )
 
     /**
      * T302: cap each retained `requestBody` at this many characters. Real
@@ -30,6 +43,7 @@ object LLMRequestLog {
         val requestMethod: String = "POST",
         val requestHeaders: Map<String, String>,
         val requestBody: String,      // JSON string — capped at MAX_BODY_CHARS by add()
+        val sensitiveRequestHeaderNames: Set<String> = emptySet(),
         val durationMs: Long = 0,
         val responseStatusCode: Int = 0,
         val responseBody: String = "", // first 2000 chars
@@ -48,12 +62,19 @@ object LLMRequestLog {
         // each entry truncated to MAX_BODY_CHARS so even a single retained
         // entry can't push a memory-tight device over the line.
         if (!BuildConfig.DEBUG) return
-        val safeEntry = if (entry.requestBody.length > MAX_BODY_CHARS) {
-            entry.copy(
-                requestBody = entry.requestBody.take(MAX_BODY_CHARS) +
-                    "\n…[truncated ${entry.requestBody.length - MAX_BODY_CHARS} chars]",
-            )
-        } else entry
+        val safeBody = if (entry.requestBody.length > MAX_BODY_CHARS) {
+            entry.requestBody.take(MAX_BODY_CHARS) +
+                "\n…[truncated ${entry.requestBody.length - MAX_BODY_CHARS} chars]"
+        } else {
+            entry.requestBody
+        }
+        val safeEntry = entry.copy(
+            requestHeaders = redactRequestHeaders(
+                entry.requestHeaders,
+                entry.sensitiveRequestHeaderNames,
+            ),
+            requestBody = safeBody,
+        )
         entries.add(safeEntry)
         if (entries.size > MAX_ENTRIES) {
             entries.removeAt(0)
@@ -68,6 +89,23 @@ object LLMRequestLog {
 
     @Synchronized
     fun clear() = entries.clear()
+
+    internal fun redactRequestHeaders(
+        headers: Map<String, String>,
+        additionalSensitiveNames: Set<String> = emptySet(),
+    ): Map<String, String> {
+        val additional = additionalSensitiveNames.mapTo(mutableSetOf()) {
+            it.trim().lowercase()
+        }
+        return headers.mapValues { (name, value) ->
+            val normalized = name.trim().lowercase()
+            if (normalized in COMMON_SENSITIVE_HEADERS || normalized in additional) {
+                REDACTED_HEADER_VALUE
+            } else {
+                value
+            }
+        }
+    }
 
     fun toJSON(last: Int? = null): JSONObject {
         val list = if (last != null) getLast(last) else getAll()

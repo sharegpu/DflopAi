@@ -385,7 +385,7 @@ object DebugMethodRegistry {
             params = listOf(
                 ParamSpec("includeDisabled", "bool", required = false, default = true, description = "If false, omit instances where isEnabled=false."),
             ),
-            returns = "{count, instances:[{id, label, providerType, credentialType, isEnabled, customBaseURL, appendV1Suffix, useResponsesAPI, createdAt, hasCredential, modelEntryCount}]}",
+            returns = "{count, instances:[{id, label, providerType, credentialType, isEnabled, customBaseURL, appendV1Suffix, useResponsesAPI, apiKeyHeader, apiKeyScheme, createdAt, hasCredential, modelEntryCount}]}",
             example = JSONObject(),
         ),
         MethodSpec(
@@ -495,6 +495,8 @@ object DebugMethodRegistry {
                 ParamSpec("appendV1Suffix", "bool", required = false, default = true, description = "Whether to append /v1 to customBaseURL."),
                 ParamSpec("useResponsesAPI", "bool", required = false, default = false, description = "openAI only — route via /v1/responses."),
                 ParamSpec("customUserAgent", "string", required = false, description = "Override outbound User-Agent. apiKey providers only."),
+                ParamSpec("apiKeyHeader", "string", required = false, default = "Authorization", description = "OpenAI API-key providers only. For example x-api-key."),
+                ParamSpec("apiKeyScheme", "string", required = false, default = "Bearer", description = "OpenAI API-key providers only. Empty sends the raw key."),
                 ParamSpec("isEnabled", "bool", required = false, default = true, description = "Create in enabled state."),
                 ParamSpec("seedBuiltInModels", "bool", required = false, default = true, description = "If false, create instance with no model entries."),
             ),
@@ -513,6 +515,8 @@ object DebugMethodRegistry {
                 ParamSpec("appendV1Suffix", "bool", required = false, description = "Update suffix behavior."),
                 ParamSpec("useResponsesAPI", "bool", required = false, description = "openAI only."),
                 ParamSpec("customUserAgent", "string", required = false, description = "Override outbound User-Agent (null/\"\" reverts to default). apiKey providers only."),
+                ParamSpec("apiKeyHeader", "string", required = false, description = "OpenAI API-key providers only. For example x-api-key."),
+                ParamSpec("apiKeyScheme", "string", required = false, description = "OpenAI API-key providers only. Empty sends the raw key."),
                 ParamSpec("isEnabled", "bool", required = false, description = "Enable / disable."),
                 ParamSpec("imageEndpointMode", "string", required = false, description = "auto | images_generations | chat_completions. Forcing non-auto clears the cached probe result (GH#68)."),
             ),

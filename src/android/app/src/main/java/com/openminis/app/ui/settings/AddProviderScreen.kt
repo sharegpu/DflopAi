@@ -73,6 +73,10 @@ import com.openminis.app.auth.OpenRouterOAuthManager
 import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
+import com.openminis.app.data.model.DEFAULT_API_KEY_HEADER
+import com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME
+import com.openminis.app.data.model.isValidApiKeyHeaderName
+import com.openminis.app.data.model.isValidApiKeyScheme
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.R
 import kotlinx.coroutines.launch
@@ -476,6 +480,10 @@ private fun ColumnScope.ApiKeyConfigSection(
     }
     // OpenAI API Format: false = Chat Completions, true = Responses API
     var useResponsesAPI by remember { mutableStateOf(false) }
+    var apiKeyHeader by remember { mutableStateOf(DEFAULT_API_KEY_HEADER) }
+    var apiKeyScheme by remember { mutableStateOf(DEFAULT_API_KEY_SCHEME) }
+    val apiKeyHeaderValid = isValidApiKeyHeaderName(apiKeyHeader)
+    val apiKeySchemeValid = isValidApiKeyScheme(apiKeyScheme)
 
     // ── Credential ──────────────────────────────────────────────────────
     val keyPlaceholder = when (providerType) {
@@ -485,6 +493,32 @@ private fun ColumnScope.ApiKeyConfigSection(
         ProviderType.openRouter -> "sk-or-..."
         ProviderType.xAI -> "xai-..."
         ProviderType.kimiCode -> "sk-..."
+    }
+
+    if (providerType == ProviderType.openAI) {
+        SettingsSection(
+            header = stringResource(R.string.provider_api_key_authentication),
+            footer = stringResource(R.string.provider_api_key_authentication_footer),
+        ) {
+            SettingsCardBlock {
+                RowLabel(text = stringResource(R.string.provider_api_key_header))
+                SectionTextField(
+                    value = apiKeyHeader,
+                    onValueChange = { apiKeyHeader = it },
+                    placeholder = DEFAULT_API_KEY_HEADER,
+                    isError = !apiKeyHeaderValid,
+                    singleLine = true,
+                )
+                RowLabel(text = stringResource(R.string.provider_api_key_scheme))
+                SectionTextField(
+                    value = apiKeyScheme,
+                    onValueChange = { apiKeyScheme = it },
+                    placeholder = DEFAULT_API_KEY_SCHEME,
+                    isError = !apiKeySchemeValid,
+                    singleLine = true,
+                )
+            }
+        }
     }
     SettingsSection(
         header = stringResource(R.string.add_provider_credential),
@@ -600,6 +634,8 @@ private fun ColumnScope.ApiKeyConfigSection(
                 credentialType = ProviderCredential.apiKey,
                 customBaseURL = trimmedBase.ifEmpty { null },
                 appendV1Suffix = appendV1Suffix,
+                apiKeyHeader = if (providerType == ProviderType.openAI) apiKeyHeader.trim() else DEFAULT_API_KEY_HEADER,
+                apiKeyScheme = if (providerType == ProviderType.openAI) apiKeyScheme.trim() else DEFAULT_API_KEY_SCHEME,
                 // Only OpenAI-family providers expose the Responses API toggle.
                 useResponsesAPI = providerType == ProviderType.openAI && useResponsesAPI,
             )
@@ -612,7 +648,8 @@ private fun ColumnScope.ApiKeyConfigSection(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        enabled = apiKey.isNotBlank(),
+        enabled = apiKey.isNotBlank() &&
+            (providerType != ProviderType.openAI || (apiKeyHeaderValid && apiKeySchemeValid)),
     ) {
         Text(stringResource(R.string.provider_list_add_provider))
     }

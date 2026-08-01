@@ -35,7 +35,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProviderAgentLoopIdEntity::class,
         ProviderConfigMetaEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class ProviderDatabase : RoomDatabase() {
@@ -74,6 +74,18 @@ abstract class ProviderDatabase : RoomDatabase() {
             }
         }
 
+        /** Add configurable API-key header shaping for third-party gateways. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE provider_instances ADD COLUMN api_key_header TEXT NOT NULL DEFAULT 'Authorization'"
+                )
+                db.execSQL(
+                    "ALTER TABLE provider_instances ADD COLUMN api_key_scheme TEXT NOT NULL DEFAULT 'Bearer'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): ProviderDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -81,7 +93,7 @@ abstract class ProviderDatabase : RoomDatabase() {
                     ProviderDatabase::class.java,
                     "provider.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

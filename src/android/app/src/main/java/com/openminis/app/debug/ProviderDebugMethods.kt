@@ -101,6 +101,8 @@ internal object ProviderDebugMethods {
                 put("imageEndpointMode", inst.imageEndpointMode.name)
                 put("imageEndpointResolved", inst.imageEndpointResolved?.name ?: JSONObject.NULL)
                 put("customUserAgent", inst.customUserAgent ?: JSONObject.NULL)
+                put("apiKeyHeader", inst.apiKeyHeader)
+                put("apiKeyScheme", inst.apiKeyScheme)
                 put("createdAt", inst.createdAt)
                 put("hasCredential", hasKey)
                 put("modelEntryCount", entryCount)

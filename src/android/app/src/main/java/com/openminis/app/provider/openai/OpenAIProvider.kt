@@ -46,6 +46,11 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import com.openminis.app.provider.failOnSilentEmptyCompletion
+import com.openminis.app.data.model.DEFAULT_API_KEY_HEADER
+import com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME
+import com.openminis.app.data.model.buildApiKeyHeaderValue
+import com.openminis.app.data.model.isAuthorizationApiKeyHeader
+import com.openminis.app.data.model.normalizedApiKeyHeaderName
 
 class OpenAIProvider private constructor(
     private val apiKey: String?,
@@ -87,6 +92,8 @@ class OpenAIProvider private constructor(
      * which is wrong for Azure's deployments-path routing.
      */
     private val azureBase: String? = null,
+    private val apiKeyHeader: String = DEFAULT_API_KEY_HEADER,
+    private val apiKeyScheme: String = DEFAULT_API_KEY_SCHEME,
 ) : LLMProvider {
     override val name = "OpenAI"
 
@@ -100,6 +107,8 @@ class OpenAIProvider private constructor(
         customUserAgent: String? = null,
         isAzure: Boolean = false,
         azureBase: String? = null,
+        apiKeyHeader: String = DEFAULT_API_KEY_HEADER,
+        apiKeyScheme: String = DEFAULT_API_KEY_SCHEME,
     ) : this(
         apiKey = apiKey,
         oauthTokenProvider = null,
@@ -110,6 +119,8 @@ class OpenAIProvider private constructor(
         customUserAgent = customUserAgent,
         isAzure = isAzure,
         azureBase = azureBase,
+        apiKeyHeader = apiKeyHeader,
+        apiKeyScheme = apiKeyScheme,
     )
 
     /** OAuth constructor (Codex Responses API). */
@@ -263,7 +274,14 @@ class OpenAIProvider private constructor(
      * one. Mirrors iOS OpenAIProvider.applyKeyAuth.
      */
     private fun Request.Builder.applyKeyAuth(token: String): Request.Builder =
-        if (isAzure) header("api-key", token) else header("Authorization", "Bearer $token")
+        if (isAzure) {
+            header("api-key", token)
+        } else {
+            header(
+                normalizedApiKeyHeaderName(apiKeyHeader),
+                buildApiKeyHeaderValue(token, apiKeyScheme),
+            )
+        }
 
     /**
      * Build the request URL for Azure OpenAI, mirroring the official AzureOpenAI
@@ -355,6 +373,12 @@ class OpenAIProvider private constructor(
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(600, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        // OkHttp strips Authorization on cross-origin redirects, but it cannot
+        // identify arbitrary credential headers such as x-api-key. Refuse
+        // automatic redirects for those headers so a gateway cannot forward a
+        // secret to a different host through a 30x response.
+        .followRedirects(!isAzure && isAuthorizationApiKeyHeader(apiKeyHeader))
+        .followSslRedirects(!isAzure && isAuthorizationApiKeyHeader(apiKeyHeader))
         // [T-android-stale-conn-retry-hang] Shared pool so NetworkMonitor's
         // network-transition eviction reaches THIS client's connections —
         // a per-client pool was never evicted, and a dead h2 tunnel through
@@ -518,6 +542,7 @@ class OpenAIProvider private constructor(
         // pushed memory-tight devices (HONOR PTP-AN00) past the OOM line.
         val bodyStr = body.toString()
         val request = buildRequest(bodyStr)
+        val authHeaderName = if (isAzure) "api-key" else normalizedApiKeyHeaderName(apiKeyHeader)
         val headerMap = mutableMapOf<String, String>()
         for (name in request.headers.names()) {
             headerMap[name] = request.headers[name] ?: ""
@@ -528,7 +553,7 @@ class OpenAIProvider private constructor(
         // presence (no token values), and a body summary (counts only — never
         // the message text/images/tool-result bytes).
         run {
-            val authPresent = request.headers["Authorization"] != null
+            val authPresent = request.headers[authHeaderName] != null
             val msgsLen = body.optJSONArray("messages")?.length()
                 ?: body.optJSONArray("input")?.length() ?: 0
             val toolsLen = body.optJSONArray("tools")?.length() ?: 0
@@ -545,7 +570,7 @@ class OpenAIProvider private constructor(
             com.openminis.app.logging.AppLogger.info(
                 "OpenAIProvider",
                 "[T321] → REQ url=${request.url} model=${model.id} stream=${body.optBoolean("stream", false)} " +
-                    "headerKeys=${request.headers.names()} authPresent=$authPresent " +
+                    "headerKeys=${request.headers.names()} authHeader=$authHeaderName authPresent=$authPresent " +
                     "messages=$msgsLen tools=$toolsLen temp=$temp maxTokens=$maxTok hasSystem=$hasSystem " +
                     "useResponsesAPI=${!usesChatCompletionsAPI} bodyLen=${bodyStr.length}"
             )
@@ -619,6 +644,7 @@ class OpenAIProvider private constructor(
                         requestURL = request.url.toString(),
                         requestHeaders = headerMap,
                         requestBody = bodyStr,
+                        sensitiveRequestHeaderNames = setOf(authHeaderName),
                         durationMs = System.currentTimeMillis() - startTime,
                         responseStatusCode = response.code,
                         responseBody = errorBody.take(2000),
@@ -634,6 +660,7 @@ class OpenAIProvider private constructor(
                     requestURL = request.url.toString(),
                     requestHeaders = headerMap,
                     requestBody = bodyStr,
+                    sensitiveRequestHeaderNames = setOf(authHeaderName),
                     durationMs = System.currentTimeMillis() - startTime,
                     responseStatusCode = response.code,
                 )

@@ -12,6 +12,10 @@ import com.openminis.app.config.fields.ReadOnlyField
 import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
+import com.openminis.app.data.model.DEFAULT_API_KEY_HEADER
+import com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME
+import com.openminis.app.data.model.isValidApiKeyHeaderName
+import com.openminis.app.data.model.isValidApiKeyScheme
 import com.openminis.app.data.repository.EnvVarRepository
 import com.openminis.app.data.repository.ProviderRepository
 
@@ -60,6 +64,8 @@ class ProvidersCollection(
             useResponsesAPI(forId),
             azureMode(forId),
             customUserAgent(forId),
+            apiKeyHeader(forId),
+            apiKeyScheme(forId),
             apiKeyField(forId),
             // OAuth token stays fully hidden — the flow is browser-driven
             // and can't be expressed as a single value.
@@ -85,6 +91,8 @@ class ProvidersCollection(
      *     "appendV1Suffix":   true,                                     // optional, default true
      *     "useResponsesAPI":  false,                                    // optional, default false
      *     "azureMode":        false,                                    // optional, default false (OpenAI api-key only)
+     *     "apiKeyHeader":      "Authorization",                         // optional, OpenAI API-key only
+     *     "apiKeyScheme":      "Bearer",                                // optional; empty sends the raw key
      *     "apiKey":           "sk-…" | "$\$DEEPSEEK_KEY",                 // optional; literal OR env ref
      *   }
      *
@@ -120,6 +128,18 @@ class ProvidersCollection(
         val appendV1Suffix = (obj["appendV1Suffix"] as? ConfigValue.Bool)?.value ?: true
         val useResponsesAPI = (obj["useResponsesAPI"] as? ConfigValue.Bool)?.value ?: false
         val azureMode = (obj["azureMode"] as? ConfigValue.Bool)?.value ?: false
+        val apiKeyHeader = (obj["apiKeyHeader"] as? ConfigValue.Str)?.value?.trim()
+            ?: DEFAULT_API_KEY_HEADER
+        val apiKeyScheme = (obj["apiKeyScheme"] as? ConfigValue.Str)?.value?.trim()
+            ?: DEFAULT_API_KEY_SCHEME
+        if (providerType == ProviderType.openAI && credentialType == ProviderCredential.apiKey) {
+            if (!isValidApiKeyHeaderName(apiKeyHeader)) {
+                throw ConfigError.InvalidValue("`apiKeyHeader` must be a valid HTTP header name")
+            }
+            if (!isValidApiKeyScheme(apiKeyScheme)) {
+                throw ConfigError.InvalidValue("`apiKeyScheme` must be a single HTTP token or empty")
+            }
+        }
 
         // Resolve apiKey BEFORE addInstance, so a bad $$ENV ref aborts
         // the whole operation without leaving a half-created instance.
@@ -135,6 +155,8 @@ class ProvidersCollection(
             appendV1Suffix = appendV1Suffix,
             useResponsesAPI = useResponsesAPI,
             azureMode = azureMode,
+            apiKeyHeader = if (providerType == ProviderType.openAI) apiKeyHeader else DEFAULT_API_KEY_HEADER,
+            apiKeyScheme = if (providerType == ProviderType.openAI) apiKeyScheme else DEFAULT_API_KEY_SCHEME,
         )
         repo.addInstance(instance)
         if (apiKeyValue != null) repo.saveApiKey(instance.id, apiKeyValue)
@@ -346,6 +368,58 @@ class ProvidersCollection(
                     throw ConfigError.InvalidValue("Custom User-Agent is only supported for third-party API-key providers. OAuth providers (Anthropic/Codex) use their own authentication UA and cannot be overridden.")
                 }
                 mutate(id) { it.copy(customUserAgent = s.ifEmpty { null }) }
+            },
+        )
+
+    private fun apiKeyHeader(id: String): ConfigField =
+        ClosureField(
+            path = "providers.$id.apiKeyHeader",
+            displayName = "API key header",
+            description = "OpenAI API-key providers only. Defaults to Authorization.",
+            valueSchema = ConfigSchema.Str(maxLength = 256),
+            risk = ConfigRisk.SENSITIVE,
+            revertable = true,
+            reader = {
+                val inst = repo.instance(id) ?: return@ClosureField ConfigValue.Null
+                ConfigValue.Str(inst.apiKeyHeader)
+            },
+            writer = { v ->
+                val value = (v as? ConfigValue.Str)?.value?.trim()
+                    ?: throw ConfigError.TypeMismatch("string")
+                val inst = repo.instance(id) ?: throw ConfigError.UnknownPath("providers.$id")
+                if (inst.providerType != ProviderType.openAI || inst.credentialType != ProviderCredential.apiKey) {
+                    throw ConfigError.InvalidValue("Custom API-key authentication is only supported for OpenAI API-key providers.")
+                }
+                if (!isValidApiKeyHeaderName(value)) {
+                    throw ConfigError.InvalidValue("API-key header must be a valid HTTP header name.")
+                }
+                mutate(id) { it.copy(apiKeyHeader = value) }
+            },
+        )
+
+    private fun apiKeyScheme(id: String): ConfigField =
+        ClosureField(
+            path = "providers.$id.apiKeyScheme",
+            displayName = "API key value prefix",
+            description = "OpenAI API-key providers only. Defaults to Bearer; empty sends the raw key.",
+            valueSchema = ConfigSchema.Str(maxLength = 256),
+            risk = ConfigRisk.SENSITIVE,
+            revertable = true,
+            reader = {
+                val inst = repo.instance(id) ?: return@ClosureField ConfigValue.Null
+                ConfigValue.Str(inst.apiKeyScheme)
+            },
+            writer = { v ->
+                val value = (v as? ConfigValue.Str)?.value?.trim()
+                    ?: throw ConfigError.TypeMismatch("string")
+                val inst = repo.instance(id) ?: throw ConfigError.UnknownPath("providers.$id")
+                if (inst.providerType != ProviderType.openAI || inst.credentialType != ProviderCredential.apiKey) {
+                    throw ConfigError.InvalidValue("Custom API-key authentication is only supported for OpenAI API-key providers.")
+                }
+                if (!isValidApiKeyScheme(value)) {
+                    throw ConfigError.InvalidValue("API-key prefix must be a single HTTP token or empty.")
+                }
+                mutate(id) { it.copy(apiKeyScheme = value) }
             },
         )
 

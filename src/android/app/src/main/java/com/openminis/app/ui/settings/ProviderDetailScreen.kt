@@ -60,6 +60,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.data.model.ProviderType
+import com.openminis.app.data.model.DEFAULT_API_KEY_HEADER
+import com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME
+import com.openminis.app.data.model.isValidApiKeyHeaderName
+import com.openminis.app.data.model.isValidApiKeyScheme
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.ui.components.MinisAlertDialog
@@ -122,6 +126,10 @@ fun ProviderDetailScreen(
     // [T-provider-custom-user-agent] Per-provider UA override input. Only the
     // OpenAI-/Anthropic-compat custom-base section surfaces it (see gate below).
     var customUserAgent by remember { mutableStateOf(instance.customUserAgent ?: "") }
+    var apiKeyHeader by remember { mutableStateOf(instance.apiKeyHeader) }
+    var apiKeyScheme by remember { mutableStateOf(instance.apiKeyScheme) }
+    val apiKeyHeaderValid = isValidApiKeyHeaderName(apiKeyHeader)
+    val apiKeySchemeValid = isValidApiKeyScheme(apiKeyScheme)
 
     val entries = providerRepository.entriesFor(instanceId)
     var isRefreshing by remember { mutableStateOf(false) }
@@ -309,6 +317,48 @@ fun ProviderDetailScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                     )
                 }
+                if (instance.providerType == ProviderType.openAI && !isOAuthProvider) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            text = stringResource(R.string.provider_api_key_header),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        SectionTextField(
+                            value = apiKeyHeader,
+                            onValueChange = { apiKeyHeader = it },
+                            singleLine = true,
+                            placeholder = DEFAULT_API_KEY_HEADER,
+                            isError = !apiKeyHeaderValid,
+                            fieldModifier = Modifier.bringIntoViewOnFocus(),
+                        )
+                        Text(
+                            text = stringResource(R.string.provider_api_key_scheme),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        SectionTextField(
+                            value = apiKeyScheme,
+                            onValueChange = { apiKeyScheme = it },
+                            singleLine = true,
+                            placeholder = DEFAULT_API_KEY_SCHEME,
+                            isError = !apiKeySchemeValid,
+                            fieldModifier = Modifier.bringIntoViewOnFocus(),
+                        )
+                        Text(
+                            text = stringResource(R.string.provider_api_key_authentication_footer),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (apiKeyHeaderValid && apiKeySchemeValid) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    )
+                }
                 // Save action — TextButton presentation so it reads as a list
                 // row rather than a floating filled button inside the card.
                 MinisSmallTextButton(
@@ -322,6 +372,8 @@ fun ProviderDetailScreen(
                                 // this; for others customUserAgent equals the
                                 // unchanged instance value, so the copy is inert.
                                 customUserAgent = customUserAgent.ifBlank { null },
+                                apiKeyHeader = apiKeyHeader.trim(),
+                                apiKeyScheme = apiKeyScheme.trim(),
                             )
                         )
                         AppLogger.info(
@@ -332,6 +384,8 @@ fun ProviderDetailScreen(
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = instance.providerType != ProviderType.openAI || isOAuthProvider ||
+                        (apiKeyHeaderValid && apiKeySchemeValid),
                 ) {
                     Text(stringResource(R.string.provider_detail_save_url_settings))
                 }

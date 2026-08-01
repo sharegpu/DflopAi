@@ -12,7 +12,15 @@ import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.model.RoutingStrategy
+import com.openminis.app.data.model.DEFAULT_API_KEY_HEADER
+import com.openminis.app.data.model.DEFAULT_API_KEY_SCHEME
+import com.openminis.app.data.model.buildApiKeyHeaderValue
+import com.openminis.app.data.model.isAuthorizationApiKeyHeader
+import com.openminis.app.data.model.isValidApiKeyHeaderName
+import com.openminis.app.data.model.isValidApiKeyScheme
+import com.openminis.app.data.model.normalizedApiKeyHeaderName
 import com.openminis.app.data.repository.ProviderRepository
+import com.openminis.app.provider.openai.OpenAIModelsApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -69,6 +77,13 @@ internal object ProviderMutationMethods {
             throw RPCException(-32602, "Custom User-Agent is only supported for third-party API-key providers. OAuth providers (Anthropic/Codex) use their own authentication UA and cannot be overridden.")
         }
 
+        val apiKeyHeader = params.optString("apiKeyHeader", DEFAULT_API_KEY_HEADER).trim()
+        val apiKeyScheme = params.optString("apiKeyScheme", DEFAULT_API_KEY_SCHEME).trim()
+        if (params.has("apiKeyHeader") || params.has("apiKeyScheme")) {
+            requireCustomApiKeyAuthSupport(type, credentialType)
+            validateCustomApiKeyAuth(apiKeyHeader, apiKeyScheme)
+        }
+
         val instance = ProviderInstance(
             id = UUID.randomUUID().toString(),
             label = label,
@@ -79,6 +94,8 @@ internal object ProviderMutationMethods {
             appendV1Suffix = appendV1Suffix,
             useResponsesAPI = useResponsesAPI,
             customUserAgent = customUserAgent,
+            apiKeyHeader = apiKeyHeader,
+            apiKeyScheme = apiKeyScheme,
         )
 
         // Inline copy of repo.addInstance with the seedBuiltInModels switch —
@@ -148,6 +165,17 @@ internal object ProviderMutationMethods {
             }
         } else current.imageEndpointMode
 
+        val apiKeyHeader = if (params.has("apiKeyHeader")) {
+            params.optString("apiKeyHeader", "").trim()
+        } else current.apiKeyHeader
+        val apiKeyScheme = if (params.has("apiKeyScheme")) {
+            params.optString("apiKeyScheme", "").trim()
+        } else current.apiKeyScheme
+        if (params.has("apiKeyHeader") || params.has("apiKeyScheme")) {
+            requireCustomApiKeyAuthSupport(current.providerType, current.credentialType)
+            validateCustomApiKeyAuth(apiKeyHeader, apiKeyScheme)
+        }
+
         val updated = current.copy(
             label = if (params.has("label")) params.optString("label", current.label) else current.label,
             customBaseURL = if (params.has("customBaseURL")) {
@@ -158,6 +186,8 @@ internal object ProviderMutationMethods {
             useResponsesAPI = if (params.has("useResponsesAPI")) params.optBoolean("useResponsesAPI", current.useResponsesAPI) else current.useResponsesAPI,
             isEnabled = if (params.has("isEnabled")) params.optBoolean("isEnabled", current.isEnabled) else current.isEnabled,
             customUserAgent = customUserAgent,
+            apiKeyHeader = apiKeyHeader,
+            apiKeyScheme = apiKeyScheme,
             imageEndpointMode = imageEndpointMode,
             imageEndpointResolved = if (params.has("imageEndpointMode") && imageEndpointMode != ImageEndpointMode.auto) {
                 null
@@ -214,26 +244,58 @@ internal object ProviderMutationMethods {
             ProviderType.xAI -> "https://api.x.ai/v1"
             ProviderType.kimiCode -> "https://api.kimi.com/coding/v1"
         }
+        if (instance.providerType == ProviderType.openAI && instance.azureMode) {
+            return@withContext JSONObject().apply {
+                put("ok", false)
+                put("httpStatus", JSONObject.NULL)
+                put("latencyMs", 0)
+                put("error", JSONObject().apply {
+                    put("code", "unsupported_probe")
+                    put(
+                        "message",
+                        "Azure OpenAI has no provider-level models endpoint; test a configured deployment instead.",
+                    )
+                })
+            }
+        }
         val probeURL = when (instance.providerType) {
             ProviderType.anthropic -> "$baseURL/v1/models"
             ProviderType.gemini -> "$baseURL/v1beta/models?key=" + (repo.loadApiKey(id) ?: "")
-            ProviderType.openAI -> if (baseURL.endsWith("/v1")) "$baseURL/models" else "$baseURL/v1/models"
+            ProviderType.openAI -> openAIModelsProbeURL(instance)
+                ?: error("Azure OpenAI probe must return before URL construction")
             ProviderType.openRouter -> "$baseURL/models"
             // xAI exposes an OpenAI-compatible /models endpoint at the same base.
             ProviderType.xAI -> if (baseURL.endsWith("/v1")) "$baseURL/models" else "$baseURL/v1/models"
             // Kimi Coding: OpenAI-compatible /models under /coding/v1.
             ProviderType.kimiCode -> if (baseURL.endsWith("/v1")) "$baseURL/models" else "$baseURL/v1/models"
         }
+        val usesRedirectSafeAuth = when (instance.providerType) {
+            ProviderType.anthropic -> false // x-api-key is not stripped by OkHttp.
+            ProviderType.openAI -> !instance.azureMode &&
+                isAuthorizationApiKeyHeader(instance.apiKeyHeader)
+            else -> true
+        }
         val client = okhttp3.OkHttpClient.Builder()
             .connectTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+            .followRedirects(usesRedirectSafeAuth)
+            .followSslRedirects(usesRedirectSafeAuth)
             .build()
 
         val builder = okhttp3.Request.Builder().url(probeURL).get()
         val key = repo.loadApiKey(id)
         when (instance.providerType) {
             ProviderType.anthropic -> if (!key.isNullOrEmpty()) builder.header("x-api-key", key).header("anthropic-version", "2023-06-01")
-            ProviderType.openAI -> if (!key.isNullOrEmpty()) builder.header("Authorization", "Bearer $key")
+            ProviderType.openAI -> if (!key.isNullOrEmpty()) {
+                if (instance.azureMode) {
+                    builder.header("api-key", key)
+                } else {
+                    builder.header(
+                        normalizedApiKeyHeaderName(instance.apiKeyHeader),
+                        buildApiKeyHeaderValue(key, instance.apiKeyScheme),
+                    )
+                }
+            }
             ProviderType.openRouter -> if (!key.isNullOrEmpty()) builder.header("Authorization", "Bearer $key")
             ProviderType.gemini -> { /* key in URL */ }
             // xAI: OpenAI-compat bearer header. Manual API key OR OAuth
@@ -276,6 +338,11 @@ internal object ProviderMutationMethods {
         }
     }
 
+    internal fun openAIModelsProbeURL(instance: ProviderInstance): String? {
+        if (instance.azureMode) return null
+        return OpenAIModelsApi.buildModelsURL(instance.effectiveBaseURL)
+    }
+
     private fun instanceToJson(repo: ProviderRepository, inst: ProviderInstance): JSONObject {
         val cfg = repo.config.value
         val entryCount = cfg.modelEntries.count { it.providerInstanceId == inst.id }
@@ -289,9 +356,32 @@ internal object ProviderMutationMethods {
             put("appendV1Suffix", inst.appendV1Suffix)
             put("useResponsesAPI", inst.useResponsesAPI)
             put("customUserAgent", inst.customUserAgent ?: JSONObject.NULL)
+            put("apiKeyHeader", inst.apiKeyHeader)
+            put("apiKeyScheme", inst.apiKeyScheme)
             put("createdAt", inst.createdAt)
             put("hasCredential", repo.loadApiKey(inst.id)?.isNotEmpty() == true)
             put("modelEntryCount", entryCount)
+        }
+    }
+
+    private fun requireCustomApiKeyAuthSupport(
+        providerType: ProviderType,
+        credentialType: ProviderCredential,
+    ) {
+        if (providerType != ProviderType.openAI || credentialType != ProviderCredential.apiKey) {
+            throw RPCException(
+                -32602,
+                "Custom API-key authentication is only supported for OpenAI API-key providers.",
+            )
+        }
+    }
+
+    private fun validateCustomApiKeyAuth(header: String, scheme: String) {
+        if (!isValidApiKeyHeaderName(header)) {
+            throw RPCException(-32602, "apiKeyHeader must be a valid, non-reserved HTTP header name.")
+        }
+        if (!isValidApiKeyScheme(scheme)) {
+            throw RPCException(-32602, "apiKeyScheme must be a single HTTP token or empty.")
         }
     }
 

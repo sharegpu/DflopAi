@@ -4,6 +4,52 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
+const val DEFAULT_API_KEY_HEADER = "Authorization"
+const val DEFAULT_API_KEY_SCHEME = "Bearer"
+const val MAX_API_KEY_HEADER_LENGTH = 256
+const val MAX_API_KEY_SCHEME_LENGTH = 64
+
+private val HTTP_HEADER_NAME_PATTERN = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+private val UNSAFE_API_KEY_HEADER_NAMES = setOf(
+    "connection",
+    "content-length",
+    "content-type",
+    "host",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "user-agent",
+)
+
+fun isValidApiKeyHeaderName(value: String): Boolean {
+    val header = value.trim()
+    return header.length in 1..MAX_API_KEY_HEADER_LENGTH &&
+        header.matches(HTTP_HEADER_NAME_PATTERN) &&
+        header.lowercase() !in UNSAFE_API_KEY_HEADER_NAMES
+}
+
+fun normalizedApiKeyHeaderName(value: String): String =
+    value.trim().takeIf(::isValidApiKeyHeaderName) ?: DEFAULT_API_KEY_HEADER
+
+fun isValidApiKeyScheme(value: String): Boolean {
+    val scheme = value.trim()
+    return scheme.isEmpty() ||
+        (scheme.length <= MAX_API_KEY_SCHEME_LENGTH && scheme.matches(HTTP_HEADER_NAME_PATTERN))
+}
+
+fun normalizedApiKeyScheme(value: String): String =
+    value.trim().takeIf(::isValidApiKeyScheme) ?: DEFAULT_API_KEY_SCHEME
+
+fun buildApiKeyHeaderValue(apiKey: String, scheme: String): String =
+    normalizedApiKeyScheme(scheme).takeIf { it.isNotEmpty() }?.let { "$it $apiKey" } ?: apiKey
+
+fun isAuthorizationApiKeyHeader(value: String): Boolean =
+    normalizedApiKeyHeaderName(value).equals(DEFAULT_API_KEY_HEADER, ignoreCase = true)
+
 @Serializable
 enum class ProviderType(val displayName: String) {
     anthropic("Anthropic"),
@@ -151,6 +197,12 @@ data class ProviderInstance(
     // compat providers. Field name matches iOS for cross-platform
     // export/import interop.
     var customUserAgent: String? = null,
+    // OpenAI-compatible gateways normally use `Authorization: Bearer <key>`,
+    // but some require a raw key in `x-api-key`, `api-key`, or another header.
+    // These fields configure only the header shape; the secret itself remains
+    // in EncryptedSharedPreferences. Blank scheme means the raw key value.
+    var apiKeyHeader: String = DEFAULT_API_KEY_HEADER,
+    var apiKeyScheme: String = DEFAULT_API_KEY_SCHEME,
     // OpenAI-only: when true, traffic goes through /v1/responses instead of
     // /v1/chat/completions. Mirrors iOS `ProviderType.openAIResponses` flag,
     // but modeled here as a switch on the instance so an existing OpenAI
